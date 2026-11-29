@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Load daily trades, positions, close prices, and corporate actions
-into a Snowflake custodian warehouse.
+"""Load daily trades, positions, close prices, corporate actions,
+and cash balances into a Snowflake custodian warehouse.
 
 Usage:
     python3 etl.py trades sample_trades.csv
     python3 etl.py positions sample_positions.csv
     python3 etl.py prices sample_prices.csv
     python3 etl.py corporate_actions sample_corporate_actions.csv
+    python3 etl.py cash_balances sample_cash_balances.csv
     python3 etl.py trades trades.csv --dry-run
     python3 etl.py positions positions.csv --validate-only
 
@@ -16,7 +17,8 @@ Credentials come only from environment variables:
 See .env.example. The loader stages the file with PUT/COPY, then
 MERGEs it into the target table on the natural key (trade_id for
 trades, account_id + cusip + as_of_date for positions,
-cusip + price_date for prices, action_id for corporate actions).
+cusip + price_date for prices, action_id for corporate actions,
+account_id + currency + as_of_date for cash balances).
 """
 
 import argparse
@@ -39,6 +41,9 @@ CORPORATE_ACTION_FIELDS = [
     "action_id", "cusip", "action_type", "ex_date", "record_date",
     "pay_date", "amount_per_share", "currency",
 ]
+CASH_BALANCE_FIELDS = [
+    "account_id", "currency", "cash_balance", "as_of_date",
+]
 
 VALID_SIDES = {"BUY", "SELL"}
 VALID_CYCLES = {"T+1", "T+2"}
@@ -52,11 +57,12 @@ def fail(message):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Load trades, positions, prices, or corporate actions "
-                    "into the Snowflake custodian warehouse."
+        description="Load trades, positions, prices, corporate actions, "
+                    "or cash balances into the Snowflake custodian warehouse."
     )
-    parser.add_argument("kind", choices=["trades", "positions", "prices",
-                                         "corporate_actions"])
+    parser.add_argument(
+        "kind", choices=["trades", "positions", "prices",
+                         "corporate_actions", "cash_balances"])
     parser.add_argument("csv_file")
     parser.add_argument("--dry-run", action="store_true",
                         help="Validate and print what would load, without touching Snowflake")
@@ -181,6 +187,23 @@ def validate_corporate_actions(rows):
     return rows
 
 
+def validate_cash_balances(rows):
+    seen = set()
+    for i, row in enumerate(rows, start=2):
+        for field in CASH_BALANCE_FIELDS:
+            if row.get(field) in (None, ""):
+                raise ValueError(f"Row {i}: missing {field}")
+        key = (row["account_id"], row["currency"], row["as_of_date"])
+        if key in seen:
+            raise ValueError(f"Row {i}: duplicate cash balance {key}")
+        seen.add(key)
+        validate_number(row["cash_balance"], "cash_balance")
+        if len(row["currency"]) != 3:
+            raise ValueError(f"Row {i}: currency must be a 3-letter code")
+        validate_date(row["as_of_date"], "as_of_date")
+    return rows
+
+
 def connect():
     try:
         import snowflake.connector
@@ -211,6 +234,7 @@ def load(conn, kind, csv_file, rows):
         "positions": "POSITIONS_STAGING",
         "prices": "PRICES_STAGING",
         "corporate_actions": "CORPORATE_ACTIONS_STAGING",
+        "cash_balances": "CASH_BALANCES_STAGING",
     }[kind]
     target = kind.upper()
     cur = conn.cursor()
@@ -266,7 +290,7 @@ def load(conn, kind, csv_file, rows):
                 VALUES
                     (s.cusip, s.price_date, s.close_price)
             """)
-        else:
+        elif kind == "corporate_actions":
             cur.execute("""
                 MERGE INTO CORPORATE_ACTIONS t USING CORPORATE_ACTIONS_STAGING s
                     ON t.action_id = s.action_id
@@ -286,6 +310,20 @@ def load(conn, kind, csv_file, rows):
                     (s.action_id, s.cusip, s.action_type, s.ex_date,
                      s.record_date, s.pay_date, s.amount_per_share, s.currency)
             """)
+        else:
+            cur.execute("""
+                MERGE INTO CASH_BALANCES t USING CASH_BALANCES_STAGING s
+                    ON t.account_id = s.account_id
+                    AND t.currency = s.currency
+                    AND t.as_of_date = s.as_of_date
+                WHEN MATCHED THEN UPDATE SET
+                    t.cash_balance = s.cash_balance,
+                    t.loaded_at = CURRENT_TIMESTAMP()
+                WHEN NOT MATCHED THEN INSERT
+                    (account_id, currency, cash_balance, as_of_date)
+                VALUES
+                    (s.account_id, s.currency, s.cash_balance, s.as_of_date)
+            """)
         print(f"Loaded {len(rows)} {kind} rows into {target} "
               f"({cur.rowcount} rows merged).")
     finally:
@@ -299,12 +337,14 @@ def main():
         "positions": POSITION_FIELDS,
         "prices": PRICE_FIELDS,
         "corporate_actions": CORPORATE_ACTION_FIELDS,
+        "cash_balances": CASH_BALANCE_FIELDS,
     }[args.kind]
     validate = {
         "trades": validate_trades,
         "positions": validate_positions,
         "prices": validate_prices,
         "corporate_actions": validate_corporate_actions,
+        "cash_balances": validate_cash_balances,
     }[args.kind]
     try:
         rows = validate(read_rows(args.csv_file, fields))
