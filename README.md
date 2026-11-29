@@ -1,9 +1,10 @@
 # Python Snowflake Custody ETL
 
-Loads daily trades, positions, close prices, and corporate actions
-into a Snowflake custodian data warehouse: staging with PUT/COPY,
-then MERGE upserts into the target tables, plus a reconciliation view
-that flags breaks between traded and booked positions.
+Loads daily trades, positions, close prices, corporate actions, and
+cash balances into a Snowflake custodian data warehouse: staging
+with PUT/COPY, then MERGE upserts into the target tables, plus a
+reconciliation view that flags breaks between traded and booked
+positions.
 
 ## What it loads
 
@@ -25,6 +26,11 @@ that flags breaks between traded and booked positions.
   `INCOME_DUE` view in `corporate_actions_setup.sql` works out the
   cash each account is owed from its latest position on or before
   the record date.
+- **Cash balances** — account, currency, cash balance, as-of date.
+  Natural key is account + currency + as-of date. A negative
+  balance means the account is overdrawn. The `CASH_POSITION`
+  view in `cash_balances_setup.sql` shows the latest balance per
+  account and currency, flagged `OVERDRAWN` when it is below zero.
 
 ## Setup
 
@@ -45,6 +51,9 @@ Run the warehouse setup once in Snowsight:
 -- the PRICE_MOVES view (daily change per CUSIP)
 -- corporate_actions_setup.sql: CORPORATE_ACTIONS staging and target
 -- tables, MERGE, and the INCOME_DUE view (cash owed per account)
+-- cash_balances_setup.sql: CASH_BALANCES staging and target tables,
+-- MERGE, and the CASH_POSITION view (latest balance per account,
+-- flagged OVERDRAWN when negative)
 ```
 
 ## Run
@@ -61,14 +70,15 @@ python3 etl.py trades sample_trades.csv
 python3 etl.py positions sample_positions.csv
 python3 etl.py prices sample_prices.csv
 python3 etl.py corporate_actions sample_corporate_actions.csv
+python3 etl.py cash_balances sample_cash_balances.csv
 ```
 
 ## Validation
 
 Every row is checked before loading: required columns, duplicate
-trade_ids / positions / prices / action_ids, side must be BUY or
+trade_ids / positions / prices / action_ids / cash balances, side must be BUY or
 SELL, cycle must be T+1 or T+2, action type must be DIVIDEND, COUPON
-or SPLIT, quantity positive, price not negative, dates in
+or SPLIT, currency must be a 3-letter code, quantity positive, price not negative, dates in
 YYYY-MM-DD format, settlement date on or after trade date, and for
 corporate actions ex date on or before record date on or before pay
 date. A bad row stops the run with an error — nothing is partially
@@ -82,4 +92,6 @@ settled trades for that account and CUSIP. Any row with status
 `BREAK` is a position break to investigate. `UNSETTLED_TRADES`
 lists trades past their settlement date. `INCOME_DUE` shows the
 dividend / coupon cash each account is owed, from its latest
-position on or before each action's record date.
+position on or before each action's record date. `CASH_POSITION`
+shows the latest cash balance per account and currency, so an
+overdrawn account is caught before it funds a new buy.
