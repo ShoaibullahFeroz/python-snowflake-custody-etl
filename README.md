@@ -4,7 +4,8 @@ Loads daily trades, positions, close prices, corporate actions, and
 cash balances into a Snowflake custodian data warehouse: staging
 with PUT/COPY, then MERGE upserts into the target tables, plus a
 reconciliation view that flags breaks between traded and booked
-positions.
+positions, and a daily settlement fails report that ages unsettled
+trades and values them.
 
 ## What it loads
 
@@ -31,6 +32,13 @@ positions.
   balance means the account is overdrawn. The `CASH_POSITION`
   view in `cash_balances_setup.sql` shows the latest balance per
   account and currency, flagged `OVERDRAWN` when it is below zero.
+- **Settlement fails** — no new load: the `SETTLEMENT_FAILS` view
+  in `settlement_fails_setup.sql` reports trades past their
+  settlement date, with days past due, an aging bucket
+  (1-3 days, 4-7 days, over 7 days), and the fail value
+  (quantity * trade price). `SETTLEMENT_FAILS_BY_ACCOUNT` rolls
+  fails up per account: count, total value at risk, and oldest
+  fail date.
 
 ## Setup
 
@@ -54,6 +62,9 @@ Run the warehouse setup once in Snowsight:
 -- cash_balances_setup.sql: CASH_BALANCES staging and target tables,
 -- MERGE, and the CASH_POSITION view (latest balance per account,
 -- flagged OVERDRAWN when negative)
+-- settlement_fails_setup.sql: SETTLEMENT_FAILS detail view (aging,
+-- fail value per trade) and SETTLEMENT_FAILS_BY_ACCOUNT summary
+-- (fails and value at risk per account)
 ```
 
 ## Run
@@ -95,3 +106,8 @@ dividend / coupon cash each account is owed, from its latest
 position on or before each action's record date. `CASH_POSITION`
 shows the latest cash balance per account and currency, so an
 overdrawn account is caught before it funds a new buy.
+`SETTLEMENT_FAILS` is the daily fails report: every trade past
+its settlement date, aged into 1-3 / 4-7 / over 7 days with its
+fail value, and `SETTLEMENT_FAILS_BY_ACCOUNT` shows which
+accounts carry the most fails and value at risk. Fails in the
+over-7-days bucket go to the settlements desk the same day.
