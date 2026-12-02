@@ -39,6 +39,14 @@ trades and values them.
   (quantity * trade price). `SETTLEMENT_FAILS_BY_ACCOUNT` rolls
   fails up per account: count, total value at risk, and oldest
   fail date.
+- **NAV** — no new load: the `ACCOUNT_NAV` view in `nav_setup.sql`
+  values each holding at the latest close on or before its as-of
+  date and adds the latest cash balance, giving the net asset value
+  per account and date. `POSITION_VALUATION` shows each holding's
+  market value and unrealized gain or loss against cost basis, and
+  `LATEST_NAV` is the per-account NAV the custody desk reports
+  each morning. A holding with no price is flagged `UNPRICED` and
+  left out of the NAV rather than valued at zero.
 
 ## Setup
 
@@ -65,6 +73,10 @@ Run the warehouse setup once in Snowsight:
 -- settlement_fails_setup.sql: SETTLEMENT_FAILS detail view (aging,
 -- fail value per trade) and SETTLEMENT_FAILS_BY_ACCOUNT summary
 -- (fails and value at risk per account)
+-- nav_setup.sql: POSITION_VALUATION (each holding at its latest
+-- close, with unrealized gain/loss), ACCOUNT_NAV (holdings + cash
+-- per account and date) and LATEST_NAV (the per-account NAV the
+-- custody desk reports each morning)
 ```
 
 ## Run
@@ -111,3 +123,9 @@ its settlement date, aged into 1-3 / 4-7 / over 7 days with its
 fail value, and `SETTLEMENT_FAILS_BY_ACCOUNT` shows which
 accounts carry the most fails and value at risk. Fails in the
 over-7-days bucket go to the settlements desk the same day.
+`ACCOUNT_NAV` is the daily NAV: holdings valued at the latest
+close plus cash, per account and as-of date. Check
+`POSITION_VALUATION` for any holding flagged `UNPRICED` before
+the NAV is reported — a missing price must be chased, not
+assumed, and `LATEST_NAV` gives the per-account NAV the custody
+desk reports each morning.
