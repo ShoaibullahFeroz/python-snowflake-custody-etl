@@ -47,6 +47,14 @@ trades and values them.
   `LATEST_NAV` is the per-account NAV the custody desk reports
   each morning. A holding with no price is flagged `UNPRICED` and
   left out of the NAV rather than valued at zero.
+- **Daily P&L** — no new load: the `REALIZED_PNL` view in
+  `pnl_setup.sql` works out the gain or loss on each SELL trade
+  against the position's cost basis on or before the trade date,
+  and `DAILY_PNL` adds that realized P&L to the unrealized P&L
+  from `POSITION_VALUATION` per account and as-of date, with the
+  change vs the previous day's total. A sell with no position on
+  or before its trade date is flagged `NO_COST_BASIS` and left
+  out of realized P&L instead of being valued at zero.
 
 ## Setup
 
@@ -77,6 +85,9 @@ Run the warehouse setup once in Snowsight:
 -- close, with unrealized gain/loss), ACCOUNT_NAV (holdings + cash
 -- per account and date) and LATEST_NAV (the per-account NAV the
 -- custody desk reports each morning)
+-- pnl_setup.sql: REALIZED_PNL (gain/loss per SELL trade vs the
+-- position's cost basis) and DAILY_PNL (unrealized + realized P&L
+-- per account and date, with the change vs the previous day)
 ```
 
 ## Run
@@ -128,4 +139,7 @@ close plus cash, per account and as-of date. Check
 `POSITION_VALUATION` for any holding flagged `UNPRICED` before
 the NAV is reported — a missing price must be chased, not
 assumed, and `LATEST_NAV` gives the per-account NAV the custody
-desk reports each morning.
+desk reports each morning. `DAILY_PNL` is the daily P&L: the
+unrealized move on holdings still held plus the realized gain or
+loss from that day's sells, with the change vs the previous day,
+so a losing day is visible before the NAV is struck.
