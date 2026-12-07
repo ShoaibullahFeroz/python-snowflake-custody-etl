@@ -56,6 +56,15 @@ trades and values them.
   or before its trade date is flagged `NO_COST_BASIS` and left
   out of realized P&L instead of being valued at zero.
 
+- **Data quality** — no new load: `data_quality.py` runs 15 checks
+  against the loaded tables — duplicate keys, missing values, bad
+  amounts and dates, trades and positions in CUSIPs that are not in
+  `SECURITIES`, sells for more shares than the account held, holdings
+  with no close price or a stale one, negative prices and cost basis,
+  and overdrawn cash. A FAIL means the NAV, P&L and fails reports
+  cannot be trusted until it is fixed; a WARN means something needs
+  chasing but the numbers already loaded are still usable.
+
 ## Setup
 
 ```bash
@@ -105,6 +114,9 @@ python3 etl.py positions sample_positions.csv
 python3 etl.py prices sample_prices.csv
 python3 etl.py corporate_actions sample_corporate_actions.csv
 python3 etl.py cash_balances sample_cash_balances.csv
+
+# Check the warehouse before the NAV is struck
+python3 data_quality.py
 ```
 
 ## Validation
@@ -117,6 +129,25 @@ YYYY-MM-DD format, settlement date on or after trade date, and for
 corporate actions ex date on or before record date on or before pay
 date. A bad row stops the run with an error — nothing is partially
 loaded.
+
+## Data quality
+
+Run `data_quality.py` after the daily loads and before the NAV is
+struck. It runs 15 checks, one SQL count query each, and prints
+PASS, FAIL or WARN per check with the number of rows breaking the
+rule. A failing check also prints its SQL so the offending rows can
+be found in Snowsight. Exit code is 1 when any FAIL check finds
+rows. `--check <name>` runs one check, `--dry-run` prints the SQL
+without touching Snowflake, and `--fail-on-warnings` also exits 1
+on a WARN. FAIL covers duplicate trade_ids, positions, prices and
+cash balances, missing values, quantity at or below zero, negative
+price or cost basis, settlement before trade date, side or cycle
+outside BUY/SELL and T+1/T+2, trades or positions in a CUSIP that
+is not in `SECURITIES`, and a SELL for more shares than the account
+held on the trade date. WARN covers holdings with no close price on
+or before their as-of date, holdings whose latest close is more
+than 7 days old, and accounts whose latest cash balance is
+negative.
 
 ## Reconciliation
 
