@@ -1,7 +1,8 @@
 # Python Snowflake Custody ETL
 
 Loads daily trades, positions, close prices, corporate actions, and
-cash balances into a Snowflake custodian data warehouse: staging
+cash balances, plus a securities master file, into a Snowflake 
+custodian data warehouse: staging
 with PUT/COPY, then MERGE upserts into the target tables, plus a
 reconciliation view that flags breaks between traded and booked
 positions, and a daily settlement fails report that ages unsettled
@@ -15,6 +16,12 @@ trades and values them.
   of duplicating them.
 - **Positions** — account, CUSIP, quantity, cost basis, as-of date.
   Natural key is account + CUSIP + as-of date.
+  - **Securities** — CUSIP, ISIN, ticker, security name, asset class,
+    currency. Natural key is `cusip`: re-running the file updates
+      rows instead of duplicating them. The `UNMAPPED_CUSIPS` view in
+    `securities_setup.sql` lists CUSIPs used in trades, positions,
+      prices or corporate actions that have no row in `SECURITIES` —
+  a missing security must be added before the NAV is struck.
 - **Prices** — CUSIP, price date, close price. Natural key is
   CUSIP + price date. Used to value holdings for the NAV run; the
   `PRICE_MOVES` view in `prices_setup.sql` shows the daily change
@@ -80,6 +87,9 @@ Run the warehouse setup once in Snowsight:
 -- snowflake_setup.sql: warehouse, database, schema, staging and
 -- target tables, MERGE statements, POSITION_RECONCILIATION view,
 -- and UNSETTLED_TRADES view
+-- securities_setup.sql: SECURITIES staging table, MERGE, and the
+-- UNMAPPED_CUSIPS view (CUSIPs used in the warehouse with no
+-- security master row)
 -- prices_setup.sql: PRICES staging and target tables, MERGE, and
 -- the PRICE_MOVES view (daily change per CUSIP)
 -- corporate_actions_setup.sql: CORPORATE_ACTIONS staging and target
@@ -174,3 +184,9 @@ desk reports each morning. `DAILY_PNL` is the daily P&L: the
 unrealized move on holdings still held plus the realized gain or
 loss from that day's sells, with the change vs the previous day,
 so a losing day is visible before the NAV is struck.
+
+`UNMAPPED_CUSIPS` lists any CUSIP in trades, positions, prices or
+corporate actions with no row in `SECURITIES` — the security
+master file must be reloaded before the NAV is struck, since a
+holding with no master row cannot be classified by asset class
+or currency for reporting.
