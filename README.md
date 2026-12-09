@@ -16,9 +16,9 @@ trades and values them.
   of duplicating them.
 - **Positions** — account, CUSIP, quantity, cost basis, as-of date.
   Natural key is account + CUSIP + as-of date.
-  - **Securities** — CUSIP, ISIN, ticker, security name, asset class,
-    currency. Natural key is `cusip`: re-running the file updates
-      rows instead of duplicating them. The `UNMAPPED_CUSIPS` view in
+- **Securities** — CUSIP, ISIN, ticker, security name, asset class,
+  currency. Natural key is `cusip`: re-running the file updates
+  rows instead of duplicating them. The `UNMAPPED_CUSIPS` view in
     `securities_setup.sql` lists CUSIPs used in trades, positions,
       prices or corporate actions that have no row in `SECURITIES` —
   a missing security must be added before the NAV is struck.
