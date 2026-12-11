@@ -1,9 +1,9 @@
 # Python Snowflake Custody ETL
 
-Loads daily trades, positions, close prices, corporate actions, and
-cash balances, plus a securities master file, into a Snowflake 
-custodian data warehouse: staging
-with PUT/COPY, then MERGE upserts into the target tables, plus a
+Loads daily trades, positions, close prices, corporate actions,
+cash balances, and FX rates, plus a securities master file, into a
+Snowflake custodian data warehouse: staging with PUT/COPY, then
+MERGE upserts into the target tables, plus a
 reconciliation view that flags breaks between traded and booked
 positions, and a daily settlement fails report that ages unsettled
 trades and values them.
@@ -19,8 +19,8 @@ trades and values them.
 - **Securities** — CUSIP, ISIN, ticker, security name, asset class,
   currency. Natural key is `cusip`: re-running the file updates
   rows instead of duplicating them. The `UNMAPPED_CUSIPS` view in
-    `securities_setup.sql` lists CUSIPs used in trades, positions,
-      prices or corporate actions that have no row in `SECURITIES` —
+  `securities_setup.sql` lists CUSIPs used in trades, positions,
+  prices or corporate actions that have no row in `SECURITIES` —
   a missing security must be added before the NAV is struck.
 - **Prices** — CUSIP, price date, close price. Natural key is
   CUSIP + price date. Used to value holdings for the NAV run; the
@@ -39,6 +39,15 @@ trades and values them.
   balance means the account is overdrawn. The `CASH_POSITION`
   view in `cash_balances_setup.sql` shows the latest balance per
   account and currency, flagged `OVERDRAWN` when it is below zero.
+- **FX rates** — currency, rate date, USD rate (USD per one unit,
+  so EUR at 1.08 means 1 EUR = 1.08 USD). Natural key is currency +
+  rate date. Loaded by `fx_rates.py`. The `CASH_IN_USD` view in
+  `fx_rates_setup.sql` converts the latest cash balance per account
+  and currency to USD at the latest rate on or before its as-of
+  date — a EUR balance cannot just be added to a USD one for the
+  NAV. A balance with no rate is flagged `MISSING_FX_RATE` and left
+  out rather than valued at zero, and `ACCOUNT_CASH_USD` totals the
+  converted cash per account with a count of unconverted balances.
 - **Settlement fails** — no new load: the `SETTLEMENT_FAILS` view
   in `settlement_fails_setup.sql` reports trades past their
   settlement date, with days past due, an aging bucket
@@ -97,6 +106,10 @@ Run the warehouse setup once in Snowsight:
 -- cash_balances_setup.sql: CASH_BALANCES staging and target tables,
 -- MERGE, and the CASH_POSITION view (latest balance per account,
 -- flagged OVERDRAWN when negative)
+-- fx_rates_setup.sql: FX_RATES staging and target tables, MERGE,
+-- CASH_IN_USD (latest cash per account and currency converted to
+-- USD, flagged MISSING_FX_RATE when no rate is loaded) and
+-- ACCOUNT_CASH_USD (converted cash total per account)
 -- settlement_fails_setup.sql: SETTLEMENT_FAILS detail view (aging,
 -- fail value per trade) and SETTLEMENT_FAILS_BY_ACCOUNT summary
 -- (fails and value at risk per account)
@@ -124,6 +137,7 @@ python3 etl.py positions sample_positions.csv
 python3 etl.py prices sample_prices.csv
 python3 etl.py corporate_actions sample_corporate_actions.csv
 python3 etl.py cash_balances sample_cash_balances.csv
+python3 fx_rates.py sample_fx_rates.csv
 
 # Check the warehouse before the NAV is struck
 python3 data_quality.py
@@ -184,9 +198,12 @@ desk reports each morning. `DAILY_PNL` is the daily P&L: the
 unrealized move on holdings still held plus the realized gain or
 loss from that day's sells, with the change vs the previous day,
 so a losing day is visible before the NAV is struck.
-
 `UNMAPPED_CUSIPS` lists any CUSIP in trades, positions, prices or
 corporate actions with no row in `SECURITIES` — the security
 master file must be reloaded before the NAV is struck, since a
 holding with no master row cannot be classified by asset class
-or currency for reporting.
+or currency for reporting. `CASH_IN_USD` converts each account's
+latest cash balances to USD for the NAV; check it for any balance
+flagged `MISSING_FX_RATE` and load that currency's rate before the
+NAV is struck, since `ACCOUNT_CASH_USD` leaves unconverted balances
+out of the total.
