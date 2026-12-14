@@ -5,8 +5,9 @@ cash balances, and FX rates, plus a securities master file, into a
 Snowflake custodian data warehouse: staging with PUT/COPY, then
 MERGE upserts into the target tables, plus a
 reconciliation view that flags breaks between traded and booked
-positions, and a daily settlement fails report that ages unsettled
-trades and values them.
+positions, a daily settlement fails report that ages unsettled
+trades and values them, and exposure views that break each account
+down by asset class and flag single-name concentration.
 
 ## What it loads
 
@@ -72,6 +73,14 @@ trades and values them.
   or before its trade date is flagged `NO_COST_BASIS` and left
   out of realized P&L instead of being valued at zero.
 
+- **Exposure** — no new load: the `ACCOUNT_EXPOSURE` view in
+  `exposure_setup.sql` breaks each account's valued holdings down
+  by asset class with each class's share of the account, and
+  `HOLDING_CONCENTRATION` flags any single CUSIP at 25% or more of
+  the account's valued holdings as `CONCENTRATED` (10% or more is
+  `WATCH`). Unpriced holdings are counted but left out of the
+  percentages, and a holding with no `SECURITIES` row is grouped
+  under `UNMAPPED` rather than dropped.
 - **Data quality** — no new load: `data_quality.py` runs 15 checks
   against the loaded tables — duplicate keys, missing values, bad
   amounts and dates, trades and positions in CUSIPs that are not in
@@ -120,6 +129,10 @@ Run the warehouse setup once in Snowsight:
 -- pnl_setup.sql: REALIZED_PNL (gain/loss per SELL trade vs the
 -- position's cost basis) and DAILY_PNL (unrealized + realized P&L
 -- per account and date, with the change vs the previous day)
+-- exposure_setup.sql: ACCOUNT_EXPOSURE (valued holdings per account
+-- and asset class, with each class's share) and
+-- HOLDING_CONCENTRATION (each holding's share of its account,
+-- flagged CONCENTRATED at 25% or more)
 ```
 
 ## Run
@@ -206,4 +219,8 @@ or currency for reporting. `CASH_IN_USD` converts each account's
 latest cash balances to USD for the NAV; check it for any balance
 flagged `MISSING_FX_RATE` and load that currency's rate before the
 NAV is struck, since `ACCOUNT_CASH_USD` leaves unconverted balances
-out of the total.
+out of the total. `ACCOUNT_EXPOSURE` shows what each account's NAV
+is riding on, by asset class, and `HOLDING_CONCENTRATION` flags any
+account with a quarter or more of its valued holdings in one CUSIP
+— review those before the morning report, since one halted name or
+bad close moves the whole account.
