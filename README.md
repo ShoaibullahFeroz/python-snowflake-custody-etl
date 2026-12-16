@@ -81,6 +81,15 @@ down by asset class and flag single-name concentration.
   `WATCH`). Unpriced holdings are counted but left out of the
   percentages, and a holding with no `SECURITIES` row is grouped
   under `UNMAPPED` rather than dropped.
+- **Cash forecast** — no new load: the `SETTLEMENT_CASH_FLOWS` view
+  in `cash_forecast_setup.sql` lists every upcoming cash movement —
+  buy settlements as cash out, sell settlements and dividend / coupon
+  income as cash in — and `ACCOUNT_CASH_FORECAST` nets the next
+  7 days of flows against the latest cash balance per account and
+  currency. A projected balance below zero is flagged `SHORTFALL`
+  so the account can be funded before its buys settle, and an
+  account with flows due but no cash balance loaded is flagged
+  `NO_CASH_BALANCE` instead of being projected from zero.
 - **Data quality** — no new load: `data_quality.py` runs 15 checks
   against the loaded tables — duplicate keys, missing values, bad
   amounts and dates, trades and positions in CUSIPs that are not in
@@ -133,6 +142,10 @@ Run the warehouse setup once in Snowsight:
 -- and asset class, with each class's share) and
 -- HOLDING_CONCENTRATION (each holding's share of its account,
 -- flagged CONCENTRATED at 25% or more)
+-- cash_forecast_setup.sql: SETTLEMENT_CASH_FLOWS (upcoming buy and
+-- sell settlements and income payments as signed cash flows) and
+-- ACCOUNT_CASH_FORECAST (latest cash plus the next 7 days of flows
+-- per account and currency, flagged SHORTFALL below zero)
 ```
 
 ## Run
@@ -223,4 +236,9 @@ out of the total. `ACCOUNT_EXPOSURE` shows what each account's NAV
 is riding on, by asset class, and `HOLDING_CONCENTRATION` flags any
 account with a quarter or more of its valued holdings in one CUSIP
 — review those before the morning report, since one halted name or
-bad close moves the whole account.
+bad close moves the whole account. `ACCOUNT_CASH_FORECAST` projects
+each account's cash 7 days out: latest balance plus buy settlements
+due out, sell settlements and income due in. Any account flagged
+`SHORTFALL` needs funding before its buys settle, or those trades
+become settlement fails; `SETTLEMENT_CASH_FLOWS` shows exactly
+which trades and income payments make up the forecast.
