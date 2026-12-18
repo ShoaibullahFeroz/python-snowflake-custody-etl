@@ -90,6 +90,18 @@ down by asset class and flag single-name concentration.
   so the account can be funded before its buys settle, and an
   account with flows due but no cash balance loaded is flagged
   `NO_CASH_BALANCE` instead of being projected from zero.
+- **Cash reconciliation** — bank statement balances (account,
+  currency, bank balance, statement date), loaded by
+  `cash_recon.py`. Natural key is account + currency + statement
+  date. The `CASH_RECONCILIATION` view in `cash_recon_setup.sql`
+  compares the latest statement against the booked `CASH_BALANCES`
+  for the same date: `MATCHED` within a cent, `BREAK` for a real
+  difference (an unbooked bank fee, a settlement that hit the bank
+  but was never loaded), `MISSING_BANK_STATEMENT` when cash is
+  booked but the bank reported no balance, and `MISSING_BOOKED`
+  when the bank holds cash the warehouse never booked — neither
+  side is assumed to be zero. `CASH_RECONCILIATION_SUMMARY` counts
+  accounts per status with the total break difference.
 - **Data quality** — no new load: `data_quality.py` runs 15 checks
   against the loaded tables — duplicate keys, missing values, bad
   amounts and dates, trades and positions in CUSIPs that are not in
@@ -146,6 +158,10 @@ Run the warehouse setup once in Snowsight:
 -- sell settlements and income payments as signed cash flows) and
 -- ACCOUNT_CASH_FORECAST (latest cash plus the next 7 days of flows
 -- per account and currency, flagged SHORTFALL below zero)
+-- cash_recon_setup.sql: BANK_BALANCES staging and target tables,
+-- MERGE, CASH_RECONCILIATION (latest bank statement vs booked cash
+-- per account and currency, flagged BREAK / MISSING_BOOKED /
+-- MISSING_BANK_STATEMENT) and CASH_RECONCILIATION_SUMMARY
 ```
 
 ## Run
@@ -164,6 +180,7 @@ python3 etl.py prices sample_prices.csv
 python3 etl.py corporate_actions sample_corporate_actions.csv
 python3 etl.py cash_balances sample_cash_balances.csv
 python3 fx_rates.py sample_fx_rates.csv
+python3 cash_recon.py sample_bank_balances.csv
 
 # Check the warehouse before the NAV is struck
 python3 data_quality.py
@@ -242,3 +259,10 @@ due out, sell settlements and income due in. Any account flagged
 `SHORTFALL` needs funding before its buys settle, or those trades
 become settlement fails; `SETTLEMENT_CASH_FLOWS` shows exactly
 which trades and income payments make up the forecast.
+
+`CASH_RECONCILIATION` compares the latest bank statement against
+the booked cash for the same date — every row not flagged
+`MATCHED` is a cash break to clear before the NAV is struck, and
+`CASH_RECONCILIATION_SUMMARY` shows how many accounts broke and
+how much cash is in dispute.
+
