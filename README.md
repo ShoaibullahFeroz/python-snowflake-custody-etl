@@ -102,6 +102,18 @@ down by asset class and flag single-name concentration.
   when the bank holds cash the warehouse never booked — neither
   side is assumed to be zero. `CASH_RECONCILIATION_SUMMARY` counts
   accounts per status with the total break difference.
+- **Position movements** — no new load: the `POSITION_MOVEMENTS`
+  view in `position_movements_setup.sql` compares each position
+  snapshot with the previous one for the same account and CUSIP
+  and checks the change against the trades that settled in
+  between. A change no settled trade explains — a free delivery, a
+  transfer, a booking error — is flagged `UNEXPLAINED` the day it
+  happens instead of sitting in the cumulative
+  `POSITION_RECONCILIATION` break, the first snapshot is flagged
+  `FIRST_SNAPSHOT` rather than assumed to start from zero, and a
+  `SPLIT` ex date inside the window is shown so a split is not
+  chased as an error. `POSITION_MOVEMENT_SUMMARY` counts explained
+  and unexplained movements per date.
 - **Data quality** — no new load: `data_quality.py` runs 15 checks
   against the loaded tables — duplicate keys, missing values, bad
   amounts and dates, trades and positions in CUSIPs that are not in
@@ -162,6 +174,10 @@ Run the warehouse setup once in Snowsight:
 -- MERGE, CASH_RECONCILIATION (latest bank statement vs booked cash
 -- per account and currency, flagged BREAK / MISSING_BOOKED /
 -- MISSING_BANK_STATEMENT) and CASH_RECONCILIATION_SUMMARY
+-- position_movements_setup.sql: POSITION_MOVEMENTS (each position
+-- snapshot vs the previous one, change checked against trades
+-- settled in between, flagged UNEXPLAINED / FIRST_SNAPSHOT) and
+-- POSITION_MOVEMENT_SUMMARY (explained vs unexplained per date)
 ```
 
 ## Run
@@ -264,5 +280,10 @@ which trades and income payments make up the forecast.
 the booked cash for the same date — every row not flagged
 `MATCHED` is a cash break to clear before the NAV is struck, and
 `CASH_RECONCILIATION_SUMMARY` shows how many accounts broke and
-how much cash is in dispute.
+how much cash is in dispute. `POSITION_MOVEMENTS` is the daily
+quantity check: every holding whose change since the previous
+snapshot is not explained by trades that settled in between is
+flagged `UNEXPLAINED` — clear those (checking `split_in_window`
+first) before the NAV is struck, and use
+`POSITION_MOVEMENT_SUMMARY` for the day's counts.
 
