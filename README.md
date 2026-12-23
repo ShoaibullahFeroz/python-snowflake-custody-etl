@@ -114,6 +114,18 @@ down by asset class and flag single-name concentration.
   `SPLIT` ex date inside the window is shown so a split is not
   chased as an error. `POSITION_MOVEMENT_SUMMARY` counts explained
   and unexplained movements per date.
+- **Pledged holdings** — account, CUSIP, pledged quantity, reason
+  (MARGIN, REPO, SECURITIES_LENDING, SEGREGATED), counterparty,
+  as-of date, loaded by `pledged_holdings.py`. Natural key is
+  account + CUSIP + reason + counterparty + as-of date, so one
+  holding can be pledged to two counterparties on the same day.
+  A booked position is not all free to sell or deliver: the
+  `FREE_HOLDINGS` view in `pledged_holdings_setup.sql` splits each
+  holding into pledged and free quantity and flags `OVER_PLEDGED`
+  when more is pledged than the account holds and `NO_POSITION`
+  when a pledge has no booked position behind it. `PLEDGED_VALUE`
+  values each pledge at the latest close on or before its as-of
+  date, per account, reason and counterparty.
 - **Data quality** — no new load: `data_quality.py` runs 15 checks
   against the loaded tables — duplicate keys, missing values, bad
   amounts and dates, trades and positions in CUSIPs that are not in
@@ -178,6 +190,11 @@ Run the warehouse setup once in Snowsight:
 -- snapshot vs the previous one, change checked against trades
 -- settled in between, flagged UNEXPLAINED / FIRST_SNAPSHOT) and
 -- POSITION_MOVEMENT_SUMMARY (explained vs unexplained per date)
+-- pledged_holdings_setup.sql: PLEDGED_HOLDINGS staging and target
+-- tables, MERGE, FREE_HOLDINGS (booked vs pledged vs free quantity
+-- per holding, flagged OVER_PLEDGED / NO_POSITION) and
+-- PLEDGED_VALUE (pledges valued at the latest close, per account,
+-- reason and counterparty)
 ```
 
 ## Run
@@ -197,6 +214,7 @@ python3 etl.py corporate_actions sample_corporate_actions.csv
 python3 etl.py cash_balances sample_cash_balances.csv
 python3 fx_rates.py sample_fx_rates.csv
 python3 cash_recon.py sample_bank_balances.csv
+python3 pledged_holdings.py sample_pledged_holdings.csv
 
 # Check the warehouse before the NAV is struck
 python3 data_quality.py
@@ -286,4 +304,9 @@ snapshot is not explained by trades that settled in between is
 flagged `UNEXPLAINED` — clear those (checking `split_in_window`
 first) before the NAV is struck, and use
 `POSITION_MOVEMENT_SUMMARY` for the day's counts.
+`FREE_HOLDINGS` is the delivery check: only the free quantity can
+be sold or delivered, so clear any holding flagged `OVER_PLEDGED`
+or `NO_POSITION` before promising a delivery against it, and use
+`PLEDGED_VALUE` to see how much collateral value is tied up with
+each counterparty.
 
