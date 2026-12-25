@@ -1,7 +1,8 @@
 # Python Snowflake Custody ETL
 
 Loads daily trades, positions, close prices, corporate actions,
-cash balances, and FX rates, plus a securities master file, into a
+cash balances, and FX rates, plus securities and account master
+files, into a
 Snowflake custodian data warehouse: staging with PUT/COPY, then
 MERGE upserts into the target tables, plus a
 reconciliation view that flags breaks between traded and booked
@@ -126,6 +127,20 @@ down by asset class and flag single-name concentration.
   when a pledge has no booked position behind it. `PLEDGED_VALUE`
   values each pledge at the latest close on or before its as-of
   date, per account, reason and counterparty.
+- **Accounts** — account_id, account name, account type (CUSTODY,
+  MARGIN, RETIREMENT, TRUST, OMNIBUS), base currency, status
+  (OPEN, RESTRICTED, CLOSED), opened date, loaded by
+  `accounts.py`. Natural key is `account_id`: re-running the file
+  updates rows instead of duplicating them. The
+  `UNMAPPED_ACCOUNTS` view in `accounts_setup.sql` lists
+  account_ids used in trades, positions, cash balances, bank
+  balances or pledged holdings that have no master row — a typo'd
+  account_id or a new account whose master file was never loaded.
+  `ACCOUNT_ACTIVITY` shows each account's latest trade, position
+  and cash date and flags `CLOSED_WITH_ASSETS` (a closed account
+  still holding positions or cash), `RESTRICTED_BUT_TRADING` (a
+  restricted account with a trade in the last 7 days) and
+  `NO_ACTIVITY` (an open account with nothing in it at all).
 - **Data quality** — no new load: `data_quality.py` runs 15 checks
   against the loaded tables — duplicate keys, missing values, bad
   amounts and dates, trades and positions in CUSIPs that are not in
@@ -195,6 +210,11 @@ Run the warehouse setup once in Snowsight:
 -- per holding, flagged OVER_PLEDGED / NO_POSITION) and
 -- PLEDGED_VALUE (pledges valued at the latest close, per account,
 -- reason and counterparty)
+-- accounts_setup.sql: ACCOUNTS staging and target tables, MERGE,
+-- UNMAPPED_ACCOUNTS (account_ids used in the warehouse with no
+-- master row) and ACCOUNT_ACTIVITY (latest trade / position /
+-- cash per account, flagged CLOSED_WITH_ASSETS /
+-- RESTRICTED_BUT_TRADING / NO_ACTIVITY)
 ```
 
 ## Run
@@ -215,6 +235,7 @@ python3 etl.py cash_balances sample_cash_balances.csv
 python3 fx_rates.py sample_fx_rates.csv
 python3 cash_recon.py sample_bank_balances.csv
 python3 pledged_holdings.py sample_pledged_holdings.csv
+python3 accounts.py sample_accounts.csv
 
 # Check the warehouse before the NAV is struck
 python3 data_quality.py
@@ -228,8 +249,9 @@ SELL, cycle must be T+1 or T+2, action type must be DIVIDEND, COUPON
 or SPLIT, currency must be a 3-letter code, quantity positive, price not negative, dates in
 YYYY-MM-DD format, settlement date on or after trade date, and for
 corporate actions ex date on or before record date on or before pay
-date. A bad row stops the run with an error — nothing is partially
-loaded.
+date, and for accounts a known account type and status with a
+3-letter base currency. A bad row stops the run with an error —
+nothing is partially loaded.
 
 ## Data quality
 
@@ -308,5 +330,12 @@ first) before the NAV is struck, and use
 be sold or delivered, so clear any holding flagged `OVER_PLEDGED`
 or `NO_POSITION` before promising a delivery against it, and use
 `PLEDGED_VALUE` to see how much collateral value is tied up with
-each counterparty.
+each counterparty. `UNMAPPED_ACCOUNTS` lists any account_id in
+trades, positions, cash balances, bank balances or pledged
+holdings with no row in `ACCOUNTS` — the account master file must
+be reloaded before the NAV is struck, since holdings in an
+unmapped account cannot be reported to a client.
+`ACCOUNT_ACTIVITY` flags a closed account still holding assets
+and a restricted account that traded in the last 7 days — clear
+both with compliance before the morning report.
 
