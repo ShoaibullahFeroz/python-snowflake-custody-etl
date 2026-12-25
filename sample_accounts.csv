@@ -1,0 +1,7 @@
+account_id,account_name,account_type,base_currency,status,opened_date
+ACC-1001,Northgate Pension Fund,CUSTODY,USD,OPEN,2021-03-15
+ACC-1002,Harborview Insurance Reserve,CUSTODY,USD,OPEN,2020-07-01
+ACC-2001,Alder Street Family Trust,TRUST,USD,OPEN,2022-01-10
+ACC-3001,Meridian Asset Management Omnibus,OMNIBUS,USD,OPEN,2019-11-04
+ACC-3002,Meridian Margin Account,MARGIN,USD,RESTRICTED,2023-05-22
+ACC-4001,Westbrook Retirement Plan,RETIREMENT,USD,OPEN,2024-02-01
