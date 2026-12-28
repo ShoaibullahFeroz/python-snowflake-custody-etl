@@ -141,6 +141,19 @@ down by asset class and flag single-name concentration.
   still holding positions or cash), `RESTRICTED_BUT_TRADING` (a
   restricted account with a trade in the last 7 days) and
   `NO_ACTIVITY` (an open account with nothing in it at all).
+- **Settlement instructions** — account, depository (DTC, FEDWIRE,
+  EUROCLEAR, CLEARSTREAM), settlement account, currency, status
+  (ACTIVE, INACTIVE), effective date, loaded by
+  `settlement_instructions.py`. Natural key is account + depository
+  + currency + effective date, so a changed instruction is a new
+  row from its effective date and the old row stays for audit. The
+  `ACTIVE_SETTLEMENT_INSTRUCTIONS` view in
+  `settlement_instructions_setup.sql` is the instruction in force
+  today — the latest row on or before today, kept only when it is
+  ACTIVE, so a withdrawn instruction is never settled against —
+  and `ACCOUNTS_WITHOUT_SSI` lists accounts that have traded with
+  no active instruction in force, whose next trade has nowhere to
+  settle.
 - **Data quality** — no new load: `data_quality.py` runs 15 checks
   against the loaded tables — duplicate keys, missing values, bad
   amounts and dates, trades and positions in CUSIPs that are not in
@@ -210,6 +223,11 @@ Run the warehouse setup once in Snowsight:
 -- per holding, flagged OVER_PLEDGED / NO_POSITION) and
 -- PLEDGED_VALUE (pledges valued at the latest close, per account,
 -- reason and counterparty)
+-- settlement_instructions_setup.sql: SETTLEMENT_INSTRUCTIONS
+-- staging and target tables, MERGE, ACTIVE_SETTLEMENT_INSTRUCTIONS
+-- (the instruction in force today per account, depository and
+-- currency) and ACCOUNTS_WITHOUT_SSI (accounts that have traded
+-- with no active instruction)
 -- accounts_setup.sql: ACCOUNTS staging and target tables, MERGE,
 -- UNMAPPED_ACCOUNTS (account_ids used in the warehouse with no
 -- master row) and ACCOUNT_ACTIVITY (latest trade / position /
@@ -236,6 +254,7 @@ python3 fx_rates.py sample_fx_rates.csv
 python3 cash_recon.py sample_bank_balances.csv
 python3 pledged_holdings.py sample_pledged_holdings.csv
 python3 accounts.py sample_accounts.csv
+python3 settlement_instructions.py sample_settlement_instructions.csv
 
 # Check the warehouse before the NAV is struck
 python3 data_quality.py
@@ -249,8 +268,9 @@ SELL, cycle must be T+1 or T+2, action type must be DIVIDEND, COUPON
 or SPLIT, currency must be a 3-letter code, quantity positive, price not negative, dates in
 YYYY-MM-DD format, settlement date on or after trade date, and for
 corporate actions ex date on or before record date on or before pay
-date, and for accounts a known account type and status with a
-3-letter base currency. A bad row stops the run with an error —
+date, for accounts a known account type and status with a
+3-letter base currency, and for settlement instructions a known
+depository and status with a 3-letter currency. A bad row stops the run with an error —
 nothing is partially loaded.
 
 ## Data quality
@@ -338,4 +358,8 @@ unmapped account cannot be reported to a client.
 `ACCOUNT_ACTIVITY` flags a closed account still holding assets
 and a restricted account that traded in the last 7 days — clear
 both with compliance before the morning report.
+`ACCOUNTS_WITHOUT_SSI` lists accounts that have traded with no
+active settlement instruction in force — chase the SSI with the
+client or counterparty before the settlement date it shows, since
+a trade with nowhere to settle becomes a settlement fail.
 
