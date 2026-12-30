@@ -154,6 +154,20 @@ down by asset class and flag single-name concentration.
   and `ACCOUNTS_WITHOUT_SSI` lists accounts that have traded with
   no active instruction in force, whose next trade has nowhere to
   settle.
+- **Cash movements** — movement_id, account, currency, type
+  (DEPOSIT, WITHDRAWAL, SETTLEMENT_BUY, SETTLEMENT_SELL, DIVIDEND,
+  COUPON, FEE, TAX, INTEREST), amount, value date, reference,
+  loaded by `cash_movements.py`. Natural key is `movement_id`.
+  The amount is always positive; the direction comes from the
+  type. A balance only says where an account ended up — the
+  `DAILY_CASH_MOVEMENTS` view in `cash_movements_setup.sql`
+  totals cash in, cash out and net movement per account, currency
+  and day, and `CASH_MOVEMENT_RECONCILIATION` checks that the net
+  signed movements between two balance snapshots explain the
+  change in `CASH_BALANCES`: `MATCHED` within a cent, `BREAK`
+  for a balance that moved for no booked reason, and
+  `FIRST_SNAPSHOT` for the first snapshot rather than assuming it
+  started from zero.
 - **Data quality** — no new load: `data_quality.py` runs 15 checks
   against the loaded tables — duplicate keys, missing values, bad
   amounts and dates, trades and positions in CUSIPs that are not in
@@ -228,6 +242,12 @@ Run the warehouse setup once in Snowsight:
 -- (the instruction in force today per account, depository and
 -- currency) and ACCOUNTS_WITHOUT_SSI (accounts that have traded
 -- with no active instruction)
+-- cash_movements_setup.sql: CASH_MOVEMENTS staging and target
+-- tables, MERGE, DAILY_CASH_MOVEMENTS (cash in, cash out and net
+-- per account, currency and day) and
+-- CASH_MOVEMENT_RECONCILIATION (net movements between balance
+-- snapshots vs the change in CASH_BALANCES, flagged BREAK /
+-- FIRST_SNAPSHOT)
 -- accounts_setup.sql: ACCOUNTS staging and target tables, MERGE,
 -- UNMAPPED_ACCOUNTS (account_ids used in the warehouse with no
 -- master row) and ACCOUNT_ACTIVITY (latest trade / position /
@@ -255,6 +275,7 @@ python3 cash_recon.py sample_bank_balances.csv
 python3 pledged_holdings.py sample_pledged_holdings.csv
 python3 accounts.py sample_accounts.csv
 python3 settlement_instructions.py sample_settlement_instructions.csv
+python3 cash_movements.py sample_cash_movements.csv
 
 # Check the warehouse before the NAV is struck
 python3 data_quality.py
@@ -270,7 +291,9 @@ YYYY-MM-DD format, settlement date on or after trade date, and for
 corporate actions ex date on or before record date on or before pay
 date, for accounts a known account type and status with a
 3-letter base currency, and for settlement instructions a known
-depository and status with a 3-letter currency. A bad row stops the run with an error —
+depository and status with a 3-letter currency, and for cash
+movements a known movement type with a positive amount (the
+direction comes from the type). A bad row stops the run with an error —
 nothing is partially loaded.
 
 ## Data quality
@@ -362,4 +385,10 @@ both with compliance before the morning report.
 active settlement instruction in force — chase the SSI with the
 client or counterparty before the settlement date it shows, since
 a trade with nowhere to settle becomes a settlement fail.
+`CASH_MOVEMENT_RECONCILIATION` checks the cash ledger against
+the balances: every snapshot not flagged `MATCHED` or
+`FIRST_SNAPSHOT` is a balance that moved for no booked reason —
+clear those before the NAV is struck, and use
+`DAILY_CASH_MOVEMENTS` to see the day's cash in, cash out and net
+per account.
 
