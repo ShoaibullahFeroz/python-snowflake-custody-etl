@@ -168,6 +168,24 @@ down by asset class and flag single-name concentration.
   for a balance that moved for no booked reason, and
   `FIRST_SNAPSHOT` for the first snapshot rather than assuming it
   started from zero.
+- **Depository holdings** — account, CUSIP, depository (DTC,
+  FEDWIRE, EUROCLEAR, CLEARSTREAM), quantity, as-of date, loaded
+  by `depository_holdings.py`. Natural key is account + CUSIP +
+  depository + as-of date, so one holding split across two
+  depositories on the same day is two rows. A booked position
+  says how much an account holds, not where the securities are —
+  and a delivery can only be made from the depository where the
+  shares actually sit. The `DEPOSITORY_RECONCILIATION` view in
+  `depository_holdings_setup.sql` checks that the depository
+  quantities add back to the booked position for the same date:
+  `MATCHED`, `BREAK` when both sides exist but differ,
+  `MISSING_DEPOSITORY` when a position is booked but no
+  depository reports holding it, and `NO_BOOKED_POSITION` when a
+  depository holds shares the warehouse never booked — neither
+  side is assumed to be zero. `HOLDINGS_BY_DEPOSITORY` values
+  each account's holdings per depository at the latest close on
+  or before the as-of date, with unpriced holdings counted and
+  left out rather than valued at zero.
 - **Data quality** — no new load: `data_quality.py` runs 15 checks
   against the loaded tables — duplicate keys, missing values, bad
   amounts and dates, trades and positions in CUSIPs that are not in
@@ -253,6 +271,12 @@ Run the warehouse setup once in Snowsight:
 -- master row) and ACCOUNT_ACTIVITY (latest trade / position /
 -- cash per account, flagged CLOSED_WITH_ASSETS /
 -- RESTRICTED_BUT_TRADING / NO_ACTIVITY)
+-- depository_holdings_setup.sql: DEPOSITORY_HOLDINGS staging and
+-- target tables, MERGE, DEPOSITORY_RECONCILIATION (depository
+-- quantities vs the booked position per account, CUSIP and date,
+-- flagged BREAK / MISSING_DEPOSITORY / NO_BOOKED_POSITION) and
+-- HOLDINGS_BY_DEPOSITORY (holdings valued per account and
+-- depository at the latest close)
 ```
 
 ## Run
@@ -276,6 +300,7 @@ python3 pledged_holdings.py sample_pledged_holdings.csv
 python3 accounts.py sample_accounts.csv
 python3 settlement_instructions.py sample_settlement_instructions.csv
 python3 cash_movements.py sample_cash_movements.csv
+python3 depository_holdings.py sample_depository_holdings.csv
 
 # Check the warehouse before the NAV is struck
 python3 data_quality.py
@@ -293,7 +318,9 @@ date, for accounts a known account type and status with a
 3-letter base currency, and for settlement instructions a known
 depository and status with a 3-letter currency, and for cash
 movements a known movement type with a positive amount (the
-direction comes from the type). A bad row stops the run with an error —
+direction comes from the type), and for depository holdings a
+known depository, a 9-character CUSIP and a quantity that is not
+negative. A bad row stops the run with an error —
 nothing is partially loaded.
 
 ## Data quality
@@ -391,4 +418,11 @@ the balances: every snapshot not flagged `MATCHED` or
 clear those before the NAV is struck, and use
 `DAILY_CASH_MOVEMENTS` to see the day's cash in, cash out and net
 per account.
+
+`DEPOSITORY_RECONCILIATION` checks the book against
+where the shares actually sit: every row not flagged `MATCHED`
+is shares booked but held nowhere, or held but never booked —
+clear those before promising a delivery, and use
+`HOLDINGS_BY_DEPOSITORY` to see how much value sits at each
+depository per account.
 
